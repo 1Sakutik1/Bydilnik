@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Будильник онлайн</title>
+<style>
+  :root { --bg:#101216; --panel:#1a1e26; --text:#e8eaf0; --muted:#8a90a0; --accent:#4c8dff; }
+  * { box-sizing:border-box }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--text); transition:background .2s }
+  .wrap { max-width:460px; margin:0 auto; padding:1.4rem 1rem 3rem; }
+  header { display:flex; justify-content:space-between; align-items:center; margin-bottom:1.2rem }
+  .clock { font-size:2.6rem; font-weight:600; font-variant-numeric:tabular-nums; letter-spacing:2px }
+  .muted { color:var(--muted); font-size:.9rem }
+  .card { background:var(--panel); border-radius:14px; padding:1.2rem 1.1rem; margin-bottom:1rem }
+  h2 { margin:0 0 .8rem; font-size:1.05rem; color:var(--muted); font-weight:600 }
+  .row { display:flex; gap:.6rem; align-items:center; margin-bottom:.7rem; flex-wrap:wrap }
+  select, input[type=text], input[type=number], input[type=time] { background:#232833; color:var(--text); border:1px solid #333a48; border-radius:8px; padding:.5rem .6rem; font-size:1rem; flex:1; min-width:0 }
+  button { background:var(--accent); color:#fff; border:none; border-radius:10px; padding:.6rem 1.1rem; font-size:1rem; font-weight:600; cursor:pointer }
+  button.ghost { background:transparent; color:var(--text); border:1px solid #3a4152 }
+  button.danger { background:#c04a4a }
+  .big { font-size:1.9rem; font-weight:600; font-variant-numeric:tabular-nums; margin:.3rem 0 }
+  .countdown { font-size:1.3rem; font-variant-numeric:tabular-nums; color:var(--accent) }
+  .hidden { display:none !important }
+  .progress { height:6px; background:#2a303c; border-radius:4px; overflow:hidden; margin-top:.8rem }
+  .progress span { display:block; height:100%; background:var(--accent); width:0; transition:width .3s }
+  .settings { position:fixed; top:1rem; right:1rem; background:var(--panel); border-radius:12px; padding:1rem; width:min(300px, calc(100vw - 2rem)); border:1px solid #333a48; z-index:60 }
+  .settings h3 { margin:0 0 .6rem; font-size:.95rem }
+  .settings label { display:flex; justify-content:space-between; align-items:center; gap:.75rem; font-size:.9rem; margin-bottom:.5rem; color:var(--muted) }
+  .settings input[type=range] { width:110px }
+  .overlay { position:fixed; inset:0; background:rgba(0,0,0,.65); display:none; align-items:center; justify-content:center; z-index:50 }
+  .overlay.show { display:flex }
+  .overlay .card { width:min(360px,88vw); text-align:center }
+  body.dark { background:#000 }
+  body.dark .card { background:#111; border:1px solid #222 }
+  body.dark .settings { background:#111; border-color:#222 }
+  .visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <div class="clock" id="clock">--:--:--</div>
+      <div class="muted" id="status">время не синхронизировано</div>
+    </div>
+    <button class="ghost" id="btnSettings" aria-label="Настройки">⚙</button>
+  </header>
+
+  <div class="card" id="panelSet">
+    <h2>Установите время будильника</h2>
+    <div class="row">
+      <input id="atime" type="time" step="60" aria-label="Время будильника">
+    </div>
+    <div class="row">
+      <button class="ghost" data-min="5">через 5 мин</button>
+      <button class="ghost" data-min="10">через 10 мин</button>
+      <button class="ghost" data-min="15">через 15 мин</button>
+      <button class="ghost" data-min="30">через 30 мин</button>
+    </div>
+    <div class="row">
+      <select id="sound" aria-label="Звук будильника">
+        <option value="880">Сигнал 1 (высокий)</option>
+        <option value="660">Сигнал 2 (средний)</option>
+        <option value="440">Сигнал 3 (низкий)</option>
+      </select>
+    </div>
+    <div class="row"><input id="name" type="text" placeholder="Название будильника (необязательно)" aria-label="Название будильника"></div>
+    <div class="row">
+      <button id="btnSet">Установить будильник</button>
+      <button class="ghost" id="btnTest">Проверить звук</button>
+    </div>
+    <div class="row">
+      <button class="ghost" id="btnSync">Синхронизировать время</button>
+      <button class="ghost" id="btnNotify">Уведомления</button>
+    </div>
+  </div>
+
+  <div class="card hidden" id="panelRun">
+    <h2 id="runName">Будильник</h2>
+    <div class="big" id="runTime">--:--</div>
+    <div class="muted" id="runDate"></div>
+    <div class="countdown" id="runCount">--:--:--</div>
+    <div class="progress" id="runProgressWrap"><span id="runProgress"></span></div>
+    <div class="row" style="margin-top:1rem">
+      <button class="ghost" id="btnFullscreen" aria-label="Полный экран">⛶ Полный экран</button>
+      <button class="ghost" id="btnDark" aria-pressed="false">💡 Тёмная тема</button>
+      <button class="danger" id="btnStop">Стоп</button>
+    </div>
+  </div>
+
+  <div class="overlay" id="panelRing" role="dialog" aria-modal="true" aria-labelledby="ringTitle">
+    <div class="card">
+      <h2 id="ringTitle">🔔 Будильник</h2>
+      <div class="big" id="ringName">Будильник</div>
+      <button id="btnSnooze">Отложить (10 мин)</button>
+      <button class="danger" id="btnStopRing">Стоп</button>
+    </div>
+  </div>
+</div>
+
+<div class="settings hidden" id="settings" role="dialog" aria-label="Настройки">
+  <h3>Настройки</h3>
+  <label>Громкость <input type="range" id="cfgVol" min="0" max="1" step=".05" value=".5" aria-label="Громкость"></label>
+  <label>Откладывание, мин <input type="number" id="cfgSnooze" value="10" min="1" max="60" aria-label="Откладывание в минутах"></label>
+  <label>Повтор сигнала <input type="checkbox" id="cfgRepeat" checked aria-label="Повтор сигнала"></label>
+  <label>Показать время сигнала <input type="checkbox" id="cfgShowEnd" checked aria-label="Показать время сигнала"></label>
+  <label>Показать прогресс <input type="checkbox" id="cfgShowProg" checked aria-label="Показать прогресс"></label>
+  <button class="ghost" id="btnCloseSettings">Закрыть</button>
+</div>
+
+<script>
+'use strict';
+
+// ================= время =================
+class TimeCore {
+  constructor() {
+    this.offset = 0;
+    this.lastSync = 0;
+    this.source = null;
+  }
+  now() {
+    return Date.now() + this.offset;
+  }
+  applySync(unixMs, source, force = false) {
+    const newOffset = unixMs - Date.now();
+    const correction = Math.abs(newOffset - this.offset);
+    if (!force && this.lastSync && correction > 5 * 60 * 1000) return false;
+    this.offset = newOffset;
+    this.lastSync = Date.now();
+    this.source = source;
+    return true;
+  }
+}
+const core = new TimeCore();
+
+const SYNC_INTERVAL_MS = 6 * 3600 * 1000;
+const RETRY_MS = 30000;
+const FETCH_TIMEOUT_MS = 6000;
+const SERVERS = [
+  'https://worldtimeapi.org/api/timezone/Europe/Moscow',
+  'https://worldtimeapi.org/api/timezone/UTC'
+];
+
+let retryTimer = null;
+let syncing = false;
+const elStatus = document.getElementById('status');
+const $ = id => document.getElementById(id);
+
+async function fetchUnix(url) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const t1 = Date.now();
+    const response = await fetch(url, { cache: 'no-store', signal: controller.signal });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const data = await response.json();
+    const t4 = Date.now();
+    if (typeof data.unixtime !== 'number') throw new Error('нет unixtime');
+    return {
+      unixMs: data.unixtime * 1000 + (t4 - t1) / 2,
+      delay: (t4 - t1) / 1000,
+      url
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function syncTime(mode = 'auto') {
+  if (syncing) return;
+  syncing = true;
+  if (retryTimer) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+
+  let lastError = null;
+  for (const url of SERVERS) {
+    try {
+      const result = await fetchUnix(url);
+      const ok = core.applySync(result.unixMs, result.url, mode === 'manual');
+      elStatus.textContent = ok
+        ? 'синхронизировано: ' + new URL(result.url).pathname.split('/').pop() +
+          ', задержка ' + result.delay.toFixed(2) + ' с'
+        : 'время получено, но коррекция слишком велика';
+      syncing = false;
+      return;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  elStatus.textContent = mode === 'manual'
+    ? 'нет сети — используется системное время'
+    : 'нет сети — синхронизация будет повторена';
+  if (mode !== 'manual') {
+    retryTimer = setTimeout(() => syncTime('auto'), RETRY_MS);
+  }
+  syncing = false;
+}
+
+function scheduleAutoSync() {
+  syncTime('auto');
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      syncTime('auto');
+      check();
+    }
+  });
+  setInterval(() => {
+    if (navigator.onLine) syncTime('auto');
+  }, SYNC_INTERVAL_MS);
+}
+
+// ================= настройки =================
+const SETTINGS_KEY = 'alarm.settings.v2';
+const ALARM_KEY = 'alarm.active.v2';
+
+function loadSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+    if (typeof saved.volume === 'number') $('cfgVol').value = saved.volume;
+    if (typeof saved.snooze === 'number') $('cfgSnooze').value = saved.snooze;
+    if (typeof saved.repeat === 'boolean') $('cfgRepeat').checked = saved.repeat;
+    if (typeof saved.showEnd === 'boolean') $('cfgShowEnd').checked = saved.showEnd;
+    if (typeof saved.showProgress === 'boolean') $('cfgShowProg').checked = saved.showProgress;
+    if (typeof saved.dark === 'boolean') setDark(saved.dark);
+  } catch (_) {}
+}
+
+function saveSettings() {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+    volume: +$('cfgVol').value,
+    snooze: normalizeSnooze(),
+    repeat: $('cfgRepeat').checked,
+    showEnd: $('cfgShowEnd').checked,
+    showProgress: $('cfgShowProg').checked,
+    dark: document.body.classList.contains('dark')
+  }));
+}
+
+function normalizeSnooze() {
+  const value = Math.floor(+$('cfgSnooze').value);
+  return Math.min(60, Math.max(1, Number.isFinite(value) ? value : 10));
+}
+
+function setDark(enabled) {
+  document.body.classList.toggle('dark', enabled);
+  $('btnDark').setAttribute('aria-pressed', String(enabled));
+}
+
+// ================= звук =================
+let actx = null;
+let oscillator = null;
+let gainNode = null;
+let toneTimer = null;
+
+function ensureAudio() {
+  if (!actx) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return null;
+    actx = new AudioContextClass();
+  }
+  if (actx.state === 'suspended') actx.resume();
+  return actx;
+}
+
+function startTone(freq) {
+  const context = ensureAudio();
+  if (!context) return;
+  stopTone();
+
+  oscillator = context.createOscillator();
+  gainNode = context.createGain();
+  oscillator.type = 'sine';
+  oscillator.frequency.value = freq;
+  gainNode.gain.value = +$('cfgVol').value;
+  oscillator.connect(gainNode).connect(context.destination);
+  oscillator.start();
+
+  if ($('cfgRepeat').checked) {
+    let audible = true;
+    toneTimer = setInterval(() => {
+      if (!gainNode) return;
+      audible = !audible;
+      gainNode.gain.setValueAtTime(audible ? +$('cfgVol').value : 0, context.currentTime);
+    }, 700);
+  }
+}
+
+function stopTone() {
+  if (toneTimer) {
+    clearInterval(toneTimer);
+    toneTimer = null;
+  }
+  if (oscillator) {
+    try { oscillator.stop(); } catch (_) {}
+    try { oscillator.disconnect(); } catch (_) {}
+    oscillator = null;
+  }
+  if (gainNode) {
+    try { gainNode.disconnect(); } catch (_) {}
+    gainNode = null;
+  }
+}
+
+// ================= будильник =================
+let active = null;
+let ringing = false;
+
+const pad = n => String(n).padStart(2, '0');
+
+function formatDateTime(timestamp) {
+  const date = new Date(timestamp);
+  const time = date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const targetDay = new Date(timestamp);
+  targetDay.setHours(0, 0, 0, 0);
+  const days = Math.round((targetDay - today) / 86400000);
+  const dayLabel = days === 0 ? 'сегодня' : days === 1 ? 'завтра' : targetDay.toLocaleDateString('ru-RU');
+  return time + ' · ' + dayLabel;
+}
+
+function setFromNow(minutes) {
+  const target = new Date(core.now() + minutes * 60000);
+  $('atime').value = pad(target.getHours()) + ':' + pad(target.getMinutes());
+}
+
+function startAlarm() {
+  ensureAudio();
+  const value = $('atime').value;
+  if (!value) {
+    elStatus.textContent = 'выберите время будильника';
+    return;
+  }
+
+  const [hours, minutes] = value.split(':').map(Number);
+  const target = new Date(core.now());
+  target.setHours(hours, minutes, 0, 0);
+  if (target.getTime() <= core.now()) target.setDate(target.getDate() + 1);
+
+  active = {
+    at: target.getTime(),
+    startedAt: core.now(),
+    name: $('name').value.trim() || 'Будильник',
+    freq: +$('sound').value,
+    snoozeMin: normalizeSnooze()
+  };
+
+  showActive();
+  saveActive();
+}
+
+function showActive() {
+  if (!active) return;
+  $('runName').textContent = active.name;
+  $('runTime').textContent = formatDateTime(active.at).split(' · ')[0];
+  $('runDate').textContent = formatDateTime(active.at).split(' · ')[1];
+  $('panelSet').classList.add('hidden');
+  $('panelRun').classList.remove('hidden');
+  $('panelRing').classList.remove('show');
+  $('btnSnooze').textContent = 'Отложить (' + active.snoozeMin + ' мин)';
+  updateProgressVisibility();
+}
+
+function stopAlarm() {
+  active = null;
+  ringing = false;
+  stopTone();
+  localStorage.removeItem(ALARM_KEY);
+  $('panelRun').classList.add('hidden');
+  $('panelSet').classList.remove('hidden');
+  $('panelRing').classList.remove('show');
+  document.title = 'Будильник онлайн';
+}
+
+function updateProgressVisibility() {
+  const visible = $('cfgShowProg').checked;
+  $('runProgressWrap').classList.toggle('hidden', !visible);
+}
+
+function check() {
+  if (!active || ringing) return;
+  const now = core.now();
+
+  if (now >= active.at) {
+    ringing = true;
+    $('ringName').textContent = active.name;
+    $('panelRing').classList.add('show');
+    startTone(active.freq);
+    document.title = '🔔 ' + active.name;
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try {
+        new Notification('Будильник', { body: active.name });
+      } catch (_) {}
+    }
+    return;
+  }
+
+  const left = active.at - now;
+  const hours = Math.floor(left / 3600000);
+  const minutes = Math.floor(left % 3600000 / 60000);
+  const seconds = Math.floor(left % 60000 / 1000);
+  $('runCount').textContent = pad(hours) + ':' + pad(minutes) + ':' + pad(seconds);
+
+  $('runTime').style.visibility = $('cfgShowEnd').checked ? 'visible' : 'hidden';
+
+  if ($('cfgShowProg').checked) {
+    const total = Math.max(1, active.at - active.startedAt);
+    const passed = Math.min(total, Math.max(0, now - active.startedAt));
+    $('runProgress').style.width = (passed / total * 100) + '%';
+  }
+}
+
+function snooze() {
+  if (!active) return;
+  stopTone();
+  ringing = false;
+  $('panelRing').classList.remove('show');
+  document.title = 'Будильник онлайн';
+  active.at = core.now() + active.snoozeMin * 60000;
+  active.startedAt = core.now();
+  showActive();
+  saveActive();
+}
+
+function saveActive() {
+  if (!active) return;
+  localStorage.setItem(ALARM_KEY, JSON.stringify(active));
+}
+
+function restoreActive() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ALARM_KEY) || 'null');
+    if (!saved || typeof saved.at !== 'number') return;
+    if (saved.at <= core.now()) {
+      localStorage.removeItem(ALARM_KEY);
+      return;
+    }
+    active = saved;
+    showActive();
+  } catch (_) {}
+}
+
+// ================= часы =================
+function tick() {
+  const date = new Date(core.now());
+  $('clock').textContent = pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds());
+}
+
+// ================= привязки =================
+document.querySelectorAll('[data-min]').forEach(button => {
+  button.addEventListener('click', () => setFromNow(+button.dataset.min));
+});
+
+$('btnSet').addEventListener('click', startAlarm);
+$('btnTest').addEventListener('click', () => {
+  ensureAudio();
+  startTone(+$('sound').value);
+  setTimeout(stopTone, 1200);
+});
+$('btnSync').addEventListener('click', () => syncTime('manual'));
+$('btnStop').addEventListener('click', stopAlarm);
+$('btnStopRing').addEventListener('click', stopAlarm);
+$('btnSnooze').addEventListener('click', snooze);
+$('btnSettings').addEventListener('click', () => $('settings').classList.toggle('hidden'));
+$('btnCloseSettings').addEventListener('click', () => $('settings').classList.add('hidden'));
+$('btnFullscreen').addEventListener('click', async () => {
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+    else await document.exitFullscreen();
+  } catch (_) {}
+});
+$('btnDark').addEventListener('click', () => {
+  setDark(!document.body.classList.contains('dark'));
+  saveSettings();
+});
+$('btnNotify').addEventListener('click', async () => {
+  if (!('Notification' in window)) {
+    elStatus.textContent = 'уведомления не поддерживаются';
+    return;
+  }
+  const permission = await Notification.requestPermission();
+  elStatus.textContent = permission === 'granted' ? 'уведомления включены' : 'уведомления не разрешены';
+});
+$('cfgVol').addEventListener('input', () => {
+  if (gainNode) gainNode.gain.value = +$('cfgVol').value;
+  saveSettings();
+});
+$('cfgSnooze').addEventListener('change', () => {
+  $('cfgSnooze').value = normalizeSnooze();
+  if (active) {
+    active.snoozeMin = normalizeSnooze();
+    $('btnSnooze').textContent = 'Отложить (' + active.snoozeMin + ' мин)';
+    saveActive();
+  }
+  saveSettings();
+});
+$('cfgRepeat').addEventListener('change', saveSettings);
+$('cfgShowEnd').addEventListener('change', saveSettings);
+$('cfgShowProg').addEventListener('change', () => {
+  updateProgressVisibility();
+  saveSettings();
+});
+
+loadSettings();
+restoreActive();
+scheduleAutoSync();
+tick();
+setInterval(tick, 500);
+setInterval(check, 300);
+</script>
+</body>
+</html>
